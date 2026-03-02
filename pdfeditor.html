@@ -1,0 +1,1499 @@
+<!DOCTYPE html>
+
+<html lang="ko">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>PDF Pro: 병합 및 추출 도구</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+
+    <!-- 이미지 압축 저장을 위한 JSZip 추가 -->
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+    <style>
+
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+
+        
+
+        body { font-family: 'Pretendard', sans-serif; }
+
+        .page-card { transition: all 0.2s ease-in-out; cursor: grab; }
+
+        .page-card:active { cursor: grabbing; }
+
+        .page-card.selected { ring: 2px; ring-color: #f472b6; transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(244, 114, 182, 0.2); }
+
+        .page-card.is-locked { opacity: 0.8; }
+
+        .page-card.is-locked .action-btn { display: none; }
+
+        
+
+        .sortable-ghost { opacity: 0.2; background: #f0f9ff; border: 2px dashed #38bdf8; border-radius: 0.75rem; }
+
+        .sortable-drag { opacity: 1; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04); cursor: grabbing !important; }
+
+        
+
+        #loadingOverlay, #helpModal { display: none; backdrop-filter: blur(4px); }
+
+        
+
+        /* Custom scrollbar for beautiful UI */
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+
+        /* Lock icon specific animations */
+
+        .lock-btn { transition: color 0.2s; }
+
+        .is-locked .lock-btn { color: #f43f5e; } /* Rose-500 */
+
+    </style>
+
+</head>
+
+<body class="bg-yellow-50/40 min-h-screen text-slate-800 selection:bg-pink-100">
+
+
+    <!-- Navbar -->
+
+    <nav class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+
+            <div class="flex items-center gap-2">
+
+                <div class="bg-pink-400 p-2 rounded-lg shadow-sm">
+
+                    <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+
+                    </svg>
+
+                </div>
+
+                <span class="text-xl font-bold text-slate-900 tracking-tight">PDF Pro Workspace</span>
+
+            </div>
+
+            <div class="flex items-center gap-4">
+
+                <div class="text-sm font-medium text-slate-500 hidden sm:block">
+
+                    전문가를 위한 PDF 편집 도구
+
+                </div>
+
+                <button onclick="openHelp()" class="p-2 text-slate-400 hover:text-sky-500 hover:bg-sky-50 rounded-full transition-colors" title="도움말">
+
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </nav>
+
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        
+
+        <!-- Header Info -->
+
+        <div class="mb-6 flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
+
+            <div>
+
+                <h1 class="text-2xl font-bold text-slate-900">페이지 병합 및 추출</h1>
+
+                <p class="text-slate-500 mt-1">파일별로 색상이 구분됩니다. 자유롭게 순서를 변경하고 편집하세요.</p>
+
+            </div>
+
+            
+
+            <!-- Quick Actions -->
+
+            <div class="flex bg-white rounded-lg shadow-sm border border-slate-200 p-1 gap-1">
+
+                <button id="undoBtn" disabled class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:hover:bg-transparent rounded-md transition-colors" title="이전 상태로 되돌리기">
+
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"></path></svg>
+
+                    되돌리기
+
+                </button>
+
+                <div class="w-px bg-slate-200 my-1"></div>
+
+                <input type="file" id="fileInput" multiple accept=".pdf" class="hidden">
+
+                <button onclick="document.getElementById('fileInput').click()" class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-sky-600 hover:bg-sky-50 rounded-md transition-colors">
+
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+
+                    파일 추가
+
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <!-- Upload Dropzone (Visible when empty) -->
+
+        <div id="uploadZone" class="bg-white rounded-2xl border-2 border-dashed border-pink-200 hover:border-pink-400 hover:bg-pink-50/50 transition-all duration-200 p-12 text-center group cursor-pointer mb-6 shadow-sm">
+
+            <div class="inline-flex items-center justify-center w-16 h-16 rounded-full bg-yellow-100 text-yellow-500 mb-4 group-hover:scale-110 transition-transform shadow-sm">
+
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+
+                </svg>
+
+            </div>
+
+            <h3 class="text-lg font-bold text-slate-700 mb-1">PDF 파일을 여기에 드롭하세요</h3>
+
+            <p class="text-slate-500 text-sm">또는 클릭하여 파일을 선택하세요 (여러 파일 선택 가능)</p>
+
+        </div>
+
+
+        <!-- Workspace (Visible when files loaded) -->
+
+        <div id="workspace" class="hidden space-y-4">
+
+            
+
+            <!-- Toolbar -->
+
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 sticky top-20 z-20">
+
+                <div class="flex flex-col lg:flex-row justify-between items-center gap-4">
+
+                    
+
+                    <!-- Status & Selection -->
+
+                    <div class="flex items-center gap-4 w-full lg:w-auto overflow-x-auto pb-2 lg:pb-0">
+
+                        <div class="flex flex-col">
+
+                            <span class="text-xs text-slate-500 font-medium uppercase tracking-wider">Total</span>
+
+                            <span class="text-lg font-bold text-slate-800"><span id="totalCount">0</span>장</span>
+
+                        </div>
+
+                        <div class="w-px h-8 bg-slate-200"></div>
+
+                        <div class="flex flex-col">
+
+                            <span class="text-xs text-slate-500 font-medium uppercase tracking-wider">Selected</span>
+
+                            <span class="text-lg font-bold text-pink-500"><span id="selectedCount">0</span>장</span>
+
+                        </div>
+
+                        
+
+                        <div class="ml-4 flex gap-2">
+
+                            <button id="selectAllBtn" class="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors">전체 선택</button>
+
+                            <button id="deselectAllBtn" class="px-3 py-1.5 text-xs font-medium bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-md transition-colors">선택 해제</button>
+
+                        </div>
+
+                    </div>
+
+                    
+
+                    <!-- Action Buttons -->
+
+                    <div class="flex gap-2 w-full lg:w-auto flex-wrap justify-end">
+
+                        <button id="addBlankBtn" class="px-4 py-2 text-sm font-medium text-slate-600 bg-white hover:bg-slate-50 rounded-lg transition-colors border border-slate-200 shadow-sm flex items-center gap-1">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+
+                            빈 페이지
+
+                        </button>
+
+                        <button id="clearAllBtn" class="px-4 py-2 text-sm font-medium text-red-500 bg-red-50 hover:bg-red-100 rounded-lg transition-colors border border-red-100">
+
+                            전체 지우기
+
+                        </button>
+
+                        
+
+                        <div class="w-px bg-slate-200 mx-1"></div>
+
+
+                        <button id="exportImgBtn" disabled class="px-4 py-2 text-sm font-medium text-amber-600 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors border border-amber-100 flex items-center gap-1 shadow-sm" title="선택한 페이지를 이미지(ZIP)로 저장">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+
+                            이미지로 저장
+
+                        </button>
+
+
+                        <button id="extractBtn" disabled class="px-4 py-2 text-sm font-bold text-sky-600 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors border border-sky-100 flex items-center gap-1 shadow-sm" title="선택한 페이지만 새 PDF로 저장">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+
+                            선택 추출
+
+                        </button>
+
+
+                        <button id="mergeBtn" class="px-6 py-2 text-sm font-bold text-white bg-pink-400 hover:bg-pink-500 rounded-lg transition-colors shadow-md flex items-center gap-2">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+
+                            전체 병합
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- Hint -->
+
+            <p class="text-xs text-slate-500 text-right">💡 클릭하면 선택, <b>가볍게 길게 누른 채로 드래그</b>하면 순서 이동, 🔒 버튼으로 페이지를 보호할 수 있습니다.</p>
+
+
+            <!-- Page Grid -->
+
+            <div id="pageGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-5 pb-20">
+
+                <!-- Pages will be generated here -->
+
+            </div>
+
+            
+
+        </div>
+
+    </main>
+
+
+    <!-- Help Modal -->
+
+    <div id="helpModal" class="fixed inset-0 bg-slate-900/60 z-[70] flex items-center justify-center p-4">
+
+        <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 relative">
+
+            <button onclick="closeHelp()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600">
+
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+
+            </button>
+
+            <h2 class="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
+
+                <span class="bg-pink-100 text-pink-500 p-1.5 rounded-lg">
+
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+
+                </span>
+
+                사용 방법
+
+            </h2>
+
+            <ul class="space-y-3 text-sm text-slate-600 mb-6">
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">🖱️</span> <b>선택하기:</b> 카드를 짧게 클릭하면 선택 또는 해제됩니다.</li>
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">🤚</span> <b>이동하기:</b> 카드를 <b>약간 길게 누른 뒤</b> 드래그하면 순서를 바꿀 수 있습니다.</li>
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">🔒</span> <b>잠금기능:</b> 상단 바의 자물쇠를 누르면 삭제/이동이 방지됩니다.</li>
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">↩️</span> <b>되돌리기:</b> 실수로 삭제하거나 순서를 바꿨을 때 이전으로 돌릴 수 있습니다.</li>
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">🖼️</span> <b>이미지 저장:</b> 선택한 페이지만 JPG 파일들로 압축(ZIP)하여 다운로드합니다.</li>
+
+                <li class="flex gap-2 items-start"><span class="text-sky-500">📄</span> <b>빈 페이지:</b> 문서 중간에 여백(A4)이 필요할 때 추가하세요.</li>
+
+            </ul>
+
+            <button onclick="closeHelp()" class="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium rounded-lg transition-colors">
+
+                확인
+
+            </button>
+
+        </div>
+
+    </div>
+
+
+    <!-- Preview Modal -->
+
+    <div id="previewModal" class="fixed inset-0 bg-slate-900/80 z-[60] hidden flex items-center justify-center p-4 md:p-10 backdrop-blur-sm" onclick="closePreview()">
+
+        <div class="relative max-w-5xl w-full max-h-full flex flex-col items-center">
+
+            <button class="absolute -top-10 right-0 text-white hover:text-pink-400 transition-colors" onclick="closePreview()">
+
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+
+            </button>
+
+            <img id="previewImage" src="" class="max-w-full max-h-[85vh] object-contain bg-white rounded-lg shadow-2xl" onclick="event.stopPropagation()" />
+
+            <p id="previewTitle" class="text-white mt-4 text-sm font-medium bg-slate-900/50 px-4 py-1.5 rounded-full"></p>
+
+        </div>
+
+    </div>
+
+
+    <!-- Loading Overlay -->
+
+    <div id="loadingOverlay" class="fixed inset-0 bg-slate-900/40 z-50 flex items-center justify-center flex-col text-white opacity-0 transition-opacity duration-300">
+
+        <div class="bg-white text-slate-800 p-8 rounded-2xl flex flex-col items-center shadow-2xl max-w-sm w-full mx-4">
+
+            <div class="relative w-16 h-16 mb-4">
+
+                <svg class="animate-spin text-pink-400 w-full h-full" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+
+                </svg>
+
+            </div>
+
+            <h3 id="loadingTitle" class="text-lg font-bold mb-1">작업 진행 중</h3>
+
+            <p id="loadingText" class="text-sm text-slate-500 text-center">잠시만 기다려 주세요...</p>
+
+        </div>
+
+    </div>
+
+
+    <script>
+
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+
+        // DOM Elements
+
+        const fileInput = document.getElementById('fileInput');
+
+        const uploadZone = document.getElementById('uploadZone');
+
+        const workspace = document.getElementById('workspace');
+
+        const pageGrid = document.getElementById('pageGrid');
+
+        
+
+        const totalCountEl = document.getElementById('totalCount');
+
+        const selectedCountEl = document.getElementById('selectedCount');
+
+        
+
+        const undoBtn = document.getElementById('undoBtn');
+
+        const addBlankBtn = document.getElementById('addBlankBtn');
+
+        const selectAllBtn = document.getElementById('selectAllBtn');
+
+        const deselectAllBtn = document.getElementById('deselectAllBtn');
+
+        const extractBtn = document.getElementById('extractBtn');
+
+        const mergeBtn = document.getElementById('mergeBtn');
+
+        const clearAllBtn = document.getElementById('clearAllBtn');
+
+        const exportImgBtn = document.getElementById('exportImgBtn'); // 이미지 내보내기 버튼
+
+        
+
+        const previewModal = document.getElementById('previewModal');
+
+        const previewImage = document.getElementById('previewImage');
+
+        const previewTitle = document.getElementById('previewTitle');
+
+        const helpModal = document.getElementById('helpModal');
+
+
+        const loadingOverlay = document.getElementById('loadingOverlay');
+
+        const loadingTitle = document.getElementById('loadingTitle');
+
+        const loadingText = document.getElementById('loadingText');
+
+
+        // State
+
+        let pages = []; // { id, file, fileName, pageIndex, previewUrl, selected, rotation, colorClass, locked }
+
+        let historyStack = [];
+
+        let isProcessing = false;
+
+
+        // Color coding for different files
+
+        const themeColors = ['bg-rose-100', 'bg-sky-100', 'bg-yellow-100', 'bg-green-100', 'bg-purple-100', 'bg-orange-100'];
+
+        let colorIndex = 0;
+
+        const fileColors = new Map();
+
+
+        // Initialize Sortable
+
+        let sortable = new Sortable(pageGrid, {
+
+            animation: 250,
+
+            ghostClass: 'sortable-ghost',
+
+            dragClass: 'sortable-drag',
+
+            // handle 옵션을 제거하여 카드 전체 드래그 허용
+
+            delay: 150, // 0.15초 길게 누를 때 드래그 시작 (클릭과 구분)
+
+            delayOnTouchOnly: false, // 데스크탑 마우스에도 delay 적용
+
+            filter: '.is-locked, button', // 잠긴 카드나 버튼은 드래그 시작 무시
+
+            preventOnFilter: false, // 버튼 클릭이 가능하도록 함
+
+            onStart: () => {
+
+                saveHistory(); // 드래그 시작 전 상태 저장
+
+            },
+
+            onEnd: () => {
+
+                const newOrderIds = Array.from(pageGrid.children).map(el => el.dataset.id);
+
+                pages = newOrderIds.map(id => pages.find(p => p.id === id)).filter(Boolean);
+
+                updatePageNumbers();
+
+            }
+
+        });
+
+
+        // Event Listeners
+
+        fileInput.addEventListener('change', handleFileUpload);
+
+        uploadZone.addEventListener('click', () => fileInput.click());
+
+        
+
+        // Drag & Drop
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+
+            document.body.addEventListener(eventName, preventDefaults, false);
+
+        });
+
+
+        function preventDefaults(e) {
+
+            e.preventDefault();
+
+            e.stopPropagation();
+
+        }
+
+
+        document.body.addEventListener('drop', (e) => {
+
+            if (e.dataTransfer.files.length > 0 && !isProcessing) {
+
+                fileInput.files = e.dataTransfer.files;
+
+                handleFileUpload({ target: fileInput });
+
+            }
+
+        });
+
+
+        // Help Modal Functions
+
+        window.openHelp = () => { helpModal.style.display = 'flex'; };
+
+        window.closeHelp = () => { helpModal.style.display = 'none'; };
+
+
+        // History (Undo) Functions
+
+        function saveHistory() {
+
+            // 깊은 복사(Deep copy)를 통해 현재 pages 상태 저장 (객체 내부 속성까지)
+
+            const snapshot = pages.map(p => ({...p}));
+
+            historyStack.push(snapshot);
+
+            if(historyStack.length > 20) historyStack.shift();
+
+            undoBtn.disabled = false;
+
+        }
+
+
+        undoBtn.onclick = () => {
+
+            if (historyStack.length === 0) return;
+
+            pages = historyStack.pop();
+
+            if (historyStack.length === 0) undoBtn.disabled = true;
+
+            renderAllPages();
+
+        };
+
+
+        // Render entire grid based on current 'pages' array
+
+        function renderAllPages() {
+
+            pageGrid.innerHTML = '';
+
+            pages.forEach((page, index) => {
+
+                createAndAppendCard(page, index + 1);
+
+            });
+
+            updateUI();
+
+        }
+
+
+        // Add Blank Page Feature
+
+        addBlankBtn.onclick = () => {
+
+            saveHistory();
+
+            
+
+            const canvas = document.createElement('canvas');
+
+            canvas.width = 420; canvas.height = 595;
+
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = "#ffffff";
+
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const blankDataUrl = canvas.toDataURL('image/jpeg', 0.8);
+
+
+            const blankPage = {
+
+                id: 'p_' + Math.random().toString(36).substr(2, 9),
+
+                file: 'BLANK',
+
+                fileName: '빈 페이지',
+
+                pageIndex: 0,
+
+                previewUrl: blankDataUrl,
+
+                selected: false,
+
+                rotation: 0,
+
+                colorClass: 'bg-slate-100',
+
+                locked: false
+
+            };
+
+            
+
+            pages.push(blankPage);
+
+            renderAllPages();
+
+            
+
+            setTimeout(() => {
+
+                window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+
+            }, 100);
+
+        };
+
+
+        // App Functions
+
+        async function handleFileUpload(e) {
+
+            if (isProcessing) return;
+
+            const files = Array.from(e.target.files).filter(f => f.type === 'application/pdf');
+
+            if (files.length === 0) return;
+
+
+            saveHistory();
+
+            isProcessing = true;
+
+            showLoading("파일 로드 중", "PDF 문서를 분석하고 썸네일을 생성하고 있습니다.");
+
+
+            setTimeout(async () => {
+
+                try {
+
+                    for (const file of files) {
+
+                        if(!fileColors.has(file.name)) {
+
+                            fileColors.set(file.name, themeColors[colorIndex % themeColors.length]);
+
+                            colorIndex++;
+
+                        }
+
+                        const fileColor = fileColors.get(file.name);
+
+
+                        try {
+
+                            const arrayBuffer = await file.arrayBuffer();
+
+                            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+                            
+
+                            for (let i = 1; i <= pdf.numPages; i++) {
+
+                                const page = await pdf.getPage(i);
+
+                                const viewport = page.getViewport({ scale: 0.8 }); // 더 선명한 이미지 추출을 위해 scale 상향
+
+                                const canvas = document.createElement('canvas');
+
+                                const context = canvas.getContext('2d');
+
+                                canvas.height = viewport.height;
+
+                                canvas.width = viewport.width;
+
+
+                                await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+                                
+
+                                const id = 'p_' + Math.random().toString(36).substr(2, 9);
+
+                                
+
+                                const pageData = {
+
+                                    id,
+
+                                    file,
+
+                                    fileName: file.name,
+
+                                    pageIndex: i - 1,
+
+                                    previewUrl: canvas.toDataURL('image/jpeg', 0.8),
+
+                                    selected: false,
+
+                                    rotation: 0,
+
+                                    colorClass: fileColor,
+
+                                    locked: false
+
+                                };
+
+                                
+
+                                pages.push(pageData);
+
+                            }
+
+                        } catch (err) {
+
+                            console.error(`Error loading ${file.name}:`, err);
+
+                        }
+
+                    }
+
+                    renderAllPages();
+
+                } finally {
+
+                    isProcessing = false;
+
+                    hideLoading();
+
+                    fileInput.value = '';
+
+                }
+
+            }, 100);
+
+        }
+
+
+        function createAndAppendCard(page, displayIndex) {
+
+            const card = document.createElement('div');
+
+            // Add is-locked class if page is locked
+
+            card.className = `page-card relative bg-white border border-slate-200 rounded-xl overflow-hidden group flex flex-col h-full ${page.locked ? 'is-locked' : ''}`;
+
+            card.dataset.id = page.id;
+
+            
+
+            const transformStyle = `transform: rotate(${page.rotation}deg)`;
+
+            const lockIcon = page.locked 
+
+                ? `<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"></path></svg>`
+
+                : `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z"></path></svg>`;
+
+            
+
+            card.innerHTML = `
+
+                <!-- Top Bar -->
+
+                <div class="${page.colorClass} border-b border-slate-100 p-2 flex justify-between items-center text-slate-500 hover:brightness-95 transition-all">
+
+                    <span class="page-number-badge text-xs font-bold bg-white/60 text-slate-700 px-2 py-0.5 rounded-md min-w-[24px] text-center shadow-sm">${displayIndex}</span>
+
+                    <button onclick="toggleLock(event, '${page.id}')" class="lock-btn hover:text-slate-800 transition-colors" title="페이지 잠금/해제">
+
+                        ${lockIcon}
+
+                    </button>
+
+                </div>
+
+
+                <!-- Preview Area -->
+
+                <div class="relative flex-1 bg-slate-100 flex items-center justify-center p-2 selection-area overflow-hidden" onclick="toggleSelection('${page.id}')">
+
+                    <img src="${page.previewUrl}" class="max-w-full max-h-[200px] object-contain shadow-sm border border-slate-200 bg-white transition-transform duration-300 pointer-events-none" style="${transformStyle}" alt="Preview" />
+
+                    
+
+                    <!-- Zoom Button -->
+
+                    <button onclick="openPreviewModal(event, '${page.id}')" class="absolute bottom-2 right-2 bg-slate-900/60 text-white p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity hover:bg-slate-900 z-30" title="크게 보기">
+
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v3m0 0v3m0-3h3m-3 0H7"></path></svg>
+
+                    </button>
+
+
+                    <!-- Selected Overlay -->
+
+                    <div class="selected-overlay absolute inset-0 bg-pink-400/10 opacity-0 transition-opacity border-4 border-pink-400 z-10 pointer-events-none"></div>
+
+                    
+
+                    <!-- Checkmark Icon -->
+
+                    <div class="check-icon absolute top-2 right-2 w-6 h-6 bg-pink-400 text-white rounded-full flex items-center justify-center opacity-0 transform scale-50 transition-all z-20 pointer-events-none shadow-md">
+
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
+
+                    </div>
+
+                </div>
+
+                
+
+                <!-- Bottom Info -->
+
+                <div class="p-2 bg-white border-t border-slate-100 flex justify-between items-center h-9">
+
+                    <span class="text-[10px] text-slate-500 truncate pr-2 font-medium" title="${page.fileName}">${page.fileName}</span>
+
+                    <div class="flex gap-1.5 action-btn">
+
+                        <button onclick="duplicatePage(event, '${page.id}')" class="text-slate-300 hover:text-green-500 transition-colors flex-shrink-0" title="페이지 복제">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+
+                        </button>
+
+                        <button onclick="rotatePage(event, '${page.id}')" class="text-slate-300 hover:text-sky-500 transition-colors flex-shrink-0" title="90도 회전">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+
+                        </button>
+
+                        <button onclick="removePage(event, '${page.id}')" class="text-slate-300 hover:text-pink-500 transition-colors flex-shrink-0" title="삭제">
+
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            `;
+
+            pageGrid.appendChild(card);
+
+            updateCardVisuals(card, page.selected);
+
+        }
+
+
+        // Action Functions
+
+        window.toggleLock = function(event, id) {
+
+            event.stopPropagation();
+
+            const page = pages.find(p => p.id === id);
+
+            if(page) {
+
+                saveHistory();
+
+                page.locked = !page.locked;
+
+                renderAllPages(); // 재랜더링하여 잠금 상태 시각 효과 반영
+
+            }
+
+        };
+
+
+        window.openPreviewModal = function(event, id) {
+
+            event.stopPropagation();
+
+            const page = pages.find(p => p.id === id);
+
+            if(page) {
+
+                previewImage.src = page.previewUrl;
+
+                previewImage.style.transform = `rotate(${page.rotation}deg)`;
+
+                previewTitle.innerText = `${page.fileName} (원본 페이지: ${page.pageIndex + 1}) ${page.locked ? '🔒' : ''}`;
+
+                previewModal.classList.remove('hidden');
+
+                document.body.style.overflow = 'hidden'; 
+
+            }
+
+        };
+
+
+        window.closePreview = function() {
+
+            previewModal.classList.add('hidden');
+
+            document.body.style.overflow = 'auto';
+
+        };
+
+
+        window.duplicatePage = function(event, id) {
+
+            event.stopPropagation();
+
+            const page = pages.find(p => p.id === id);
+
+            if (page && page.locked) return; // 잠금 상태 방어
+
+            
+
+            saveHistory();
+
+            const index = pages.findIndex(p => p.id === id);
+
+            if(index !== -1) {
+
+                const original = pages[index];
+
+                const clone = { ...original, id: 'p_' + Math.random().toString(36).substr(2, 9), locked: false };
+
+                pages.splice(index + 1, 0, clone);
+
+                renderAllPages();
+
+            }
+
+        };
+
+
+        window.toggleSelection = function(id) {
+
+            const page = pages.find(p => p.id === id);
+
+            // 잠금상태여도 선택해서 병합/저장할 수 있게 허용 (원하지 않으면 이 부분에 if(page.locked) return; 추가)
+
+            if(page) {
+
+                page.selected = !page.selected;
+
+                const card = document.querySelector(`.page-card[data-id="${id}"]`);
+
+                if(card) updateCardVisuals(card, page.selected);
+
+                updateSelectionStats();
+
+            }
+
+        };
+
+
+        function updateCardVisuals(card, isSelected) {
+
+            const overlay = card.querySelector('.selected-overlay');
+
+            const check = card.querySelector('.check-icon');
+
+            
+
+            if(isSelected) {
+
+                card.classList.add('selected', 'ring-2', 'ring-pink-400', 'ring-offset-2');
+
+                overlay.style.opacity = '1';
+
+                check.style.opacity = '1';
+
+                check.style.transform = 'scale(1)';
+
+            } else {
+
+                card.classList.remove('selected', 'ring-2', 'ring-pink-400', 'ring-offset-2');
+
+                overlay.style.opacity = '0';
+
+                check.style.opacity = '0';
+
+                check.style.transform = 'scale(0.5)';
+
+            }
+
+        }
+
+
+        selectAllBtn.onclick = () => {
+
+            pages.forEach(p => p.selected = true);
+
+            refreshAllCardsVisuals();
+
+        };
+
+
+        deselectAllBtn.onclick = () => {
+
+            pages.forEach(p => p.selected = false);
+
+            refreshAllCardsVisuals();
+
+        };
+
+
+        function refreshAllCardsVisuals() {
+
+            pages.forEach(p => {
+
+                const card = document.querySelector(`.page-card[data-id="${p.id}"]`);
+
+                if(card) updateCardVisuals(card, p.selected);
+
+            });
+
+            updateSelectionStats();
+
+        }
+
+
+        function updateSelectionStats() {
+
+            const selectedCount = pages.filter(p => p.selected).length;
+
+            selectedCountEl.innerText = selectedCount;
+
+            
+
+            if(selectedCount > 0) {
+
+                extractBtn.disabled = false;
+
+                exportImgBtn.disabled = false;
+
+                
+
+                extractBtn.classList.remove('opacity-50', 'bg-slate-100', 'text-slate-400', 'border-slate-200');
+
+                extractBtn.classList.add('bg-sky-50', 'text-sky-600', 'border-sky-100', 'hover:bg-sky-100');
+
+                
+
+                exportImgBtn.classList.remove('opacity-50', 'bg-slate-100', 'text-slate-400', 'border-slate-200');
+
+                exportImgBtn.classList.add('bg-amber-50', 'text-amber-600', 'border-amber-100', 'hover:bg-amber-100');
+
+            } else {
+
+                extractBtn.disabled = true;
+
+                exportImgBtn.disabled = true;
+
+                
+
+                extractBtn.classList.add('opacity-50', 'bg-slate-100', 'text-slate-400', 'border-slate-200');
+
+                extractBtn.classList.remove('bg-sky-50', 'text-sky-600', 'border-sky-100', 'hover:bg-sky-100');
+
+                
+
+                exportImgBtn.classList.add('opacity-50', 'bg-slate-100', 'text-slate-400', 'border-slate-200');
+
+                exportImgBtn.classList.remove('bg-amber-50', 'text-amber-600', 'border-amber-100', 'hover:bg-amber-100');
+
+            }
+
+        }
+
+
+        window.rotatePage = function(event, id) {
+
+            event.stopPropagation();
+
+            const page = pages.find(p => p.id === id);
+
+            if(page && !page.locked) {
+
+                saveHistory();
+
+                page.rotation = (page.rotation + 90) % 360;
+
+                const card = document.querySelector(`.page-card[data-id="${id}"]`);
+
+                if(card) {
+
+                    const img = card.querySelector('img');
+
+                    img.style.transform = `rotate(${page.rotation}deg)`;
+
+                }
+
+            }
+
+        };
+
+
+        window.removePage = function(event, id) {
+
+            event.stopPropagation();
+
+            const page = pages.find(p => p.id === id);
+
+            if(page && !page.locked) {
+
+                saveHistory();
+
+                const card = document.querySelector(`.page-card[data-id="${id}"]`);
+
+                if (card) {
+
+                    card.style.transform = 'scale(0.8)';
+
+                    card.style.opacity = '0';
+
+                    setTimeout(() => {
+
+                        pages = pages.filter(p => p.id !== id);
+
+                        if (card.parentNode) card.parentNode.removeChild(card);
+
+                        updatePageNumbers();
+
+                        updateUI();
+
+                    }, 200);
+
+                }
+
+            }
+
+        };
+
+
+        clearAllBtn.onclick = () => {
+
+            if (pages.length === 0) return;
+
+            // 잠긴 페이지가 있는지 확인
+
+            const hasLocked = pages.some(p => p.locked);
+
+            if (hasLocked) {
+
+                if(!confirm("잠긴 페이지가 있습니다. 잠긴 페이지는 유지하고 나머지만 지우시겠습니까?\n(취소 시 전체 초기화 중단)")) return;
+
+                saveHistory();
+
+                pages = pages.filter(p => p.locked); // 잠긴 페이지만 남김
+
+                renderAllPages();
+
+            } else {
+
+                if (confirm("작업 영역을 완전히 초기화하시겠습니까?")) {
+
+                    saveHistory();
+
+                    pages = [];
+
+                    renderAllPages();
+
+                }
+
+            }
+
+        };
+
+
+        function updateUI() {
+
+            totalCountEl.innerText = pages.length;
+
+            updateSelectionStats();
+
+            
+
+            if (pages.length > 0) {
+
+                uploadZone.classList.add('hidden');
+
+                workspace.classList.remove('hidden');
+
+            } else {
+
+                uploadZone.classList.remove('hidden');
+
+                workspace.classList.add('hidden');
+
+            }
+
+        }
+
+
+        function updatePageNumbers() {
+
+            const cards = pageGrid.children;
+
+            for (let i = 0; i < cards.length; i++) {
+
+                const badge = cards[i].querySelector('.page-number-badge');
+
+                if (badge) badge.innerText = i + 1;
+
+            }
+
+            updateUI();
+
+        }
+
+
+        // PDF Generation
+
+        mergeBtn.onclick = () => generatePDF(pages, "전체 문서 병합 중", `merged_all`);
+
+        
+
+        extractBtn.onclick = () => {
+
+            const selectedPages = pages.filter(p => p.selected);
+
+            if(selectedPages.length === 0) return;
+
+            generatePDF(selectedPages, "선택 문서 추출 중", `extracted_pdf`);
+
+        };
+
+
+        async function generatePDF(targetPages, loadingTitleText, fileNamePrefix) {
+
+            if (targetPages.length === 0) return;
+
+
+            showLoading(loadingTitleText, "고품질 PDF 파일을 생성하고 있습니다.");
+
+
+            try {
+
+                await new Promise(resolve => setTimeout(resolve, 50));
+
+
+                const mergedPdf = await PDFLib.PDFDocument.create();
+
+                const pdfCache = new Map();
+
+
+                for (const pageInfo of targetPages) {
+
+                    if (pageInfo.file === 'BLANK') {
+
+                        mergedPdf.addPage([595.28, 841.89]);
+
+                        continue;
+
+                    }
+
+
+                    if (!pdfCache.has(pageInfo.file)) {
+
+                        const loadTask = pageInfo.file.arrayBuffer().then(buffer => PDFLib.PDFDocument.load(buffer));
+
+                        pdfCache.set(pageInfo.file, loadTask);
+
+                    }
+
+                    const sourceDoc = await pdfCache.get(pageInfo.file);
+
+                    const [copiedPage] = await mergedPdf.copyPages(sourceDoc, [pageInfo.pageIndex]);
+
+                    
+
+                    if (pageInfo.rotation > 0) {
+
+                        const currentRotation = copiedPage.getRotation().angle;
+
+                        copiedPage.setRotation(PDFLib.degrees((currentRotation + pageInfo.rotation) % 360));
+
+                    }
+
+                    
+
+                    mergedPdf.addPage(copiedPage);
+
+                }
+
+
+                const pdfBytes = await mergedPdf.save();
+
+                const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+
+                const url = URL.createObjectURL(blob);
+
+                
+
+                const link = document.createElement('a');
+
+                link.href = url;
+
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+                link.download = `${fileNamePrefix}_${timestamp}.pdf`;
+
+                document.body.appendChild(link);
+
+                link.click();
+
+                document.body.removeChild(link);
+
+                URL.revokeObjectURL(url);
+
+
+            } catch (err) {
+
+                console.error("PDF Generation error:", err);
+
+                alert("PDF 생성 중 오류가 발생했습니다. 암호가 걸려있는 문서인지 확인해주세요.");
+
+            } finally {
+
+                hideLoading();
+
+                if(fileNamePrefix === 'extracted_pdf') deselectAllBtn.click();
+
+            }
+
+        }
+
+
+        // --- 새로 추가된 ZIP 이미지 다운로드 로직 ---
+
+        exportImgBtn.onclick = async () => {
+
+            const selectedPages = pages.filter(p => p.selected);
+
+            if(selectedPages.length === 0) return;
+
+            
+
+            showLoading("이미지 추출 중", "선택한 페이지를 이미지 파일로 변환하여 압축(ZIP)하고 있습니다.");
+
+            
+
+            try {
+
+                await new Promise(resolve => setTimeout(resolve, 50)); // UI 업데이트 시간 벌기
+
+                
+
+                const zip = new JSZip();
+
+                const imgFolder = zip.folder("pdf_images");
+
+                
+
+                selectedPages.forEach((page, index) => {
+
+                    // previewUrl (Data URL: data:image/jpeg;base64,.....) 에서 base64 부분만 추출
+
+                    const base64Data = page.previewUrl.split(',')[1];
+
+                    const fileName = `page_${String(index + 1).padStart(3, '0')}.jpg`;
+
+                    imgFolder.file(fileName, base64Data, {base64: true});
+
+                });
+
+
+                const content = await zip.generateAsync({type: "blob"});
+
+                const url = URL.createObjectURL(content);
+
+                
+
+                const link = document.createElement('a');
+
+                link.href = url;
+
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+                link.download = `extracted_images_${timestamp}.zip`;
+
+                document.body.appendChild(link);
+
+                link.click();
+
+                document.body.removeChild(link);
+
+                URL.revokeObjectURL(url);
+
+                
+
+            } catch (error) {
+
+                console.error("Image Export Error:", error);
+
+                alert("이미지 변환 중 오류가 발생했습니다.");
+
+            } finally {
+
+                hideLoading();
+
+                deselectAllBtn.click(); // 다운로드 완료 후 선택 해제
+
+            }
+
+        };
+
+
+        // Loading UI Overlay
+
+        function showLoading(title, text) {
+
+            loadingTitle.innerText = title;
+
+            loadingText.innerText = text;
+
+            loadingOverlay.style.display = 'flex';
+
+            loadingOverlay.offsetHeight; 
+
+            loadingOverlay.style.opacity = '1';
+
+        }
+
+
+        function hideLoading() {
+
+            loadingOverlay.style.opacity = '0';
+
+            setTimeout(() => { loadingOverlay.style.display = 'none'; }, 300);
+
+        }
+
+    </script>
+
+</body>
+
+</html>
